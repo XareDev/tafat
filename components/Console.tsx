@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { haversineM } from "@/lib/geo";
+import { flushQueue, queueReport, queuedCount } from "@/lib/offlineQueue";
 import type { FirmsDetection, GeoPoint, Ignition, PublicUser, Report, ReportKind } from "@/lib/types";
 import AuthPanel from "./AuthPanel";
 import OpsQueue from "./OpsQueue";
@@ -51,6 +52,7 @@ export default function Console() {
 
   const [account, setAccount] = useState<PublicUser | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const [pending, setPending] = useState(0);
 
   const anonRef = useRef("");
   const meRef = useRef<GeoPoint | null>(null);
@@ -105,6 +107,37 @@ export default function Console() {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
+  }, []);
+
+  // offline report queue: show the backlog, flush it when the network returns
+  useEffect(() => {
+    let alive = true;
+
+    const sync = async () => {
+      const before = await queuedCount();
+      if (!alive) return;
+      setPending(before);
+      if (before > 0 && navigator.onLine) {
+        const r = await flushQueue();
+        if (!alive) return;
+        setPending(r.remaining);
+        if (r.sent > 0) {
+          setNotice(
+            `${r.sent} signalement(s) enregistré(s) hors-ligne envoyé(s) au retour du réseau.`,
+          );
+          void refresh();
+        }
+      }
+    };
+
+    void sync();
+    const onOnline = () => void sync();
+    window.addEventListener("online", onOnline);
+    return () => {
+      alive = false;
+      window.removeEventListener("online", onOnline);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // live stream
@@ -200,23 +233,47 @@ export default function Console() {
       setError("Placez d'abord le point sur la carte");
       return;
     }
+
+    const body = {
+      anonId: anonRef.current,
+      lat: pin.lat,
+      lng: pin.lng,
+      accuracyM: 20,
+      deviceLat: me?.lat,
+      deviceLng: me?.lng,
+      kind: payload.kind,
+      text: payload.text,
+      media: payload.media,
+    };
+
+    const saveOffline = async () => {
+      const ok = await queueReport(body);
+      if (!ok) {
+        setError("Hors réseau et stockage local indisponible. Réessayez près du réseau.");
+        return;
+      }
+      setSheet(false);
+      setPin(null);
+      setPending(await queuedCount());
+      setNotice(
+        "Hors réseau : signalement enregistré sur l'appareil. Il partira automatiquement dès le retour du signal.",
+      );
+    };
+
+    // do not wait for a request that physically cannot leave the device
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setError(null);
+      await saveOffline();
+      return;
+    }
+
     setBusy(true);
     setError(null);
     try {
       const res = await fetch("/api/reports", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          anonId: anonRef.current,
-          lat: pin.lat,
-          lng: pin.lng,
-          accuracyM: 20,
-          deviceLat: me?.lat,
-          deviceLng: me?.lng,
-          kind: payload.kind,
-          text: payload.text,
-          media: payload.media,
-        }),
+        body: JSON.stringify(body),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -228,9 +285,20 @@ export default function Console() {
         setNotice(data.explanationFr);
       }
     } catch {
-      setError("Réseau indisponible — le signalement est conservé hors-ligne");
+      await saveOffline();
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function flushNow() {
+    const r = await flushQueue();
+    setPending(r.remaining);
+    if (r.sent > 0) {
+      setNotice(`${r.sent} signalement(s) envoyé(s).`);
+      void refresh();
+    } else if (r.remaining > 0) {
+      setNotice("Toujours hors réseau — les signalements restent enregistrés.");
     }
   }
 
@@ -388,6 +456,7 @@ export default function Console() {
                 pickMode={sheet}
                 showSatellite={sat}
                 onPick={(p) => setPin(p)}
+                wind={risk ? { fromDeg: risk.weather.windFromDeg, speedKmh: risk.weather.windSpeedKmh } : null}
               />
               <div className="pointer-events-none absolute bottom-3 left-3 z-[500] rounded-lg border border-line bg-ink/80 p-2 text-[10px] leading-relaxed">
                 <div className="flex items-center gap-1.5">
@@ -398,6 +467,9 @@ export default function Console() {
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-ember" /> foyer triangulé
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-ember/40" /> cône indicatif (vent)
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-[#fff2d0]" /> satellite FIRMS
@@ -523,9 +595,17 @@ export default function Console() {
                 <div className="card p-3">
                   <h3 className="text-xs font-bold">Résilience hors réseau</h3>
                   <p className="mt-1 text-[11px] leading-relaxed text-mist">
-                    Les réseaux mobiles tombent souvent avant le feu. Enregistrez maintenant les alertes, les foyers et la carte :
-                    l&apos;application reste lisible en mode avion.
+                    Les réseaux mobiles tombent souvent avant le feu. Un signalement envoyé sans réseau est d&apos;abord
+                    enregistré sur l&apos;appareil, puis transmis automatiquement dès le retour du signal.
                   </p>
+                  {pending > 0 && (
+                    <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-amber/40 bg-amber/10 px-2 py-1.5">
+                      <span className="text-[11px] text-amber">{pending} en attente d&apos;envoi</span>
+                      <button onClick={flushNow} className="btn-ghost px-2 py-0.5 text-[10px]">
+                        Envoyer
+                      </button>
+                    </div>
+                  )}
                   <button onClick={downloadPack} className="btn-ghost mt-2 w-full text-xs">
                     ⬇ Télécharger le pack hors-ligne
                   </button>

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import L from "leaflet";
+import { destination } from "@/lib/geo";
 import type { FirmsDetection, GeoPoint, Ignition, Report } from "@/lib/types";
 
 export interface FireMapProps {
@@ -14,11 +15,14 @@ export interface FireMapProps {
   pickMode: boolean;
   showSatellite: boolean;
   onPick: (p: GeoPoint) => void;
+  /** current wind at the incident area; drives the indicative spread cone */
+  wind?: { fromDeg: number; speedKmh: number } | null;
 }
 
 type Layers = {
   reports?: L.LayerGroup;
   ign?: L.LayerGroup;
+  cone?: L.LayerGroup;
   firms?: L.LayerGroup;
   sat?: L.TileLayer;
   pick?: L.CircleMarker;
@@ -54,14 +58,45 @@ export default function FireMap(props: FireMapProps) {
       attributionControl: true,
     });
 
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
-      subdomains: "abcd",
-      maxZoom: 19,
-    }).addTo(map);
+    // CARTO raster tiles now require a key and the /rastertiles/ path. Without
+    // a key they bake "API KEY REQUIRED" into the tiles, so we fall back to
+    // Esri's keyless dark canvas instead of shipping a watermarked map.
+    const cartoKey = process.env.NEXT_PUBLIC_CARTO_KEY;
+    const addFallback = () =>
+      L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+        {
+          attribution: "Esri, HERE, Garmin, &copy; OpenStreetMap contributors",
+          maxZoom: 19,
+          maxNativeZoom: 16,
+        },
+      ).addTo(map);
+
+    if (cartoKey) {
+      const carto = L.tileLayer(
+        `https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png?key=${cartoKey}`,
+        {
+          attribution:
+            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attribution/">CARTO</a>',
+          maxZoom: 20,
+        },
+      ).addTo(map);
+
+      let errors = 0;
+      carto.on("tileerror", () => {
+        errors += 1;
+        if (errors === 3) {
+          map.removeLayer(carto);
+          addFallback();
+        }
+      });
+    } else {
+      addFallback();
+    }
 
     layers.current.reports = L.layerGroup().addTo(map);
     layers.current.ign = L.layerGroup().addTo(map);
+    layers.current.cone = L.layerGroup().addTo(map);
     layers.current.firms = L.layerGroup().addTo(map);
 
     map.on("click", (e: L.LeafletMouseEvent) => {
@@ -129,6 +164,44 @@ export default function FireMap(props: FireMapProps) {
         .addTo(group);
     }
   }, [props.ignitions]);
+
+  // indicative spread cone: wind advection only, not a fire-behaviour model
+  const windFrom = props.wind?.fromDeg ?? null;
+  const windSpeed = props.wind?.speedKmh ?? null;
+  useEffect(() => {
+    const group = layers.current.cone;
+    if (!group) return;
+    group.clearLayers();
+    if (windFrom == null || windSpeed == null) return;
+
+    const downwind = (windFrom + 180) % 360;
+    const km = Math.max(0.3, windSpeed * 0.6 * 3); // 3 h at 60 % of the 10 m wind
+
+    for (const i of props.ignitions) {
+      const origin = { lat: i.lat, lng: i.lng };
+      const tip = destination(origin, downwind, km * 1000);
+      const left = destination(origin, (downwind - 22 + 360) % 360, km * 1000);
+      const right = destination(origin, (downwind + 22) % 360, km * 1000);
+      L.polygon(
+        [
+          [i.lat, i.lng],
+          [left.lat, left.lng],
+          [tip.lat, tip.lng],
+          [right.lat, right.lng],
+        ],
+        {
+          color: "#ff6a2b",
+          weight: 1,
+          dashArray: "4 6",
+          fillColor: "#ff6a2b",
+          fillOpacity: 0.08,
+          interactive: false,
+        },
+      )
+        .bindTooltip(`Cône indicatif 3 h · ${Math.round(km * 10) / 10} km`, { sticky: true })
+        .addTo(group);
+    }
+  }, [props.ignitions, windFrom, windSpeed]);
 
   // FIRMS
   useEffect(() => {

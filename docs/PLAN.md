@@ -30,15 +30,15 @@ Décisions verrouillées, planning 6 h, angles morts. À lire avant de toucher a
 - [x] Scénario de rejeu + attaque de bots
 - [x] MongoDB avec repli mémoire
 - [x] Comptes e-mail + mot de passe scrypt, session HMAC, réputation par compte (`lib/auth.ts`, `lib/users.ts`)
+- [x] File d'envoi hors-ligne IndexedDB, rejouée au retour du réseau
+- [x] Cône de propagation indicatif dessiné sur la carte (advection du vent 10 m)
 
 ## 3. Reste à faire (par ordre de valeur)
 
-1. **File d'envoi hors-ligne** — mettre les signalements en IndexedDB et les rejouer à la reconnexion (aujourd'hui on affiche seulement un message).
-2. **Web Push réel** (VAPID) — la notification actuelle n'existe que si l'onglet est ouvert.
-3. **Polygones ADM1** — remplacer les centroïdes de wilaya par les limites officielles.
-4. **Cône de propagation** — `spreadCone()` existe dans `lib/plume.ts`, pas encore dessiné sur la carte.
-5. **Réentraînement réel** — collecter 200 signalements, labelliser avec FIRMS à ±2 km / 3 h, remplacer `lib/weights.json`.
-6. **Révocation de session** — les sessions sont sans état : ajouter une table de jetons révoqués si le déploiement dépasse la démo.
+1. **Web Push réel** (VAPID) — la notification actuelle n'existe que si l'onglet est ouvert.
+2. **Polygones ADM1** — remplacer les centroïdes de wilaya par les limites officielles.
+3. **Réentraînement réel** — collecter 200 signalements, labelliser avec FIRMS à ±2 km / 3 h, remplacer `lib/weights.json`.
+4. **Révocation de session** — les sessions sont sans état : ajouter une table de jetons révoqués si le déploiement dépasse la démo.
 
 ## 4. Résilience hors réseau
 

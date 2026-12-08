@@ -58,6 +58,7 @@ cp .env.example .env.local   # puis remplir
 | `FIRMS_MAP_KEY` | non | active la confirmation satellite (sinon l'UI affiche « clé absente », elle ne simule rien) |
 | `NODE_SHARED_SECRET` | recommandé | secret exigé du nœud ESP32 |
 | `AUTH_SECRET` | production | clé HMAC des sessions ; sans elle, un secret de dev public est utilisé |
+| `NEXT_PUBLIC_CARTO_KEY` | non | fond de carte CARTO ; sans clé, repli automatique sur Esri Dark Gray |
 | `NEXT_PUBLIC_WS_URL` | non | bascule le client sur le transport WebSocket (sinon SSE) |
 
 Clé FIRMS gratuite : <https://firms.modaps.eosdis.nasa.gov/api/map_key/>
@@ -133,7 +134,7 @@ Sous Wokwi, `API_HOST` doit pointer vers votre machine via `host.wokwi.internal`
 Un feu coupe souvent le réseau **avant** d'atteindre les habitations. On ne peut pas garantir qu'un téléphone en zone morte reçoive une alerte ; on peut garantir trois choses :
 
 1. **Pousser avant la coupure.** Dès que le risque franchit un seuil, le serveur pré-charge sur les appareils de la wilaya un « pack danger » : derniers foyers, refuges, numéros, carte. Le bouton *Télécharger le pack hors-ligne* implémente déjà le principe (cache service worker + `localStorage`, horodaté, jamais présenté comme temps réel).
-2. **Lire sans réseau.** PWA : l'application et la dernière réponse API restent consultables en mode avion, avec la date de dernière mise à jour affichée.
+2. **Écrire sans réseau.** Un signalement envoyé sans réseau est mis en file dans IndexedDB et rejoué dès le retour du signal ; en lecture, la PWA garde la dernière réponse API et affiche sa fraîcheur.
 3. **Alerter sans téléphone.** Le nœud ESP32 est autonome : sirène + relais. Pour la portée, la suite est un maillage **LoRa (SX1276)** avec une passerelle communale — indépendant du réseau mobile.
 
 Canaux complémentaires étudiés : SMS (seul canal de masse qui survit à un réseau dégradé), BLE/Wi-Fi Direct pour un relais de proche en proche (limité sur iOS), et diffusion cellulaire (non déployée publiquement en Algérie à notre connaissance — à vérifier avant de la promettre).
@@ -149,6 +150,7 @@ Canaux complémentaires étudiés : SMS (seul canal de masse qui survit à un r�
 - **SSE** : fonctionne partout (Vercel inclus) mais chaque instance garde ses abonnés en mémoire. Pour du multi-instance, Redis pub/sub ou le transport WebSocket (`NEXT_PUBLIC_WS_URL`).
 - **Poids du modèle** : `lib/weights.json` est initialisé à la main puis régénérable par `ml/train.py` (supervision faible). Sans jeu de données réel, c'est une hypothèse, pas une preuve.
 - **Sessions** : signées HMAC, sans état côté serveur — se déconnecter efface le cookie, mais un cookie volé reste valide jusqu'à expiration (30 j). Pas de révocation serveur ni de vérification d'e-mail dans cette démo ; la réputation et le throttle compensent, ils ne remplacent pas un vrai fournisseur d'identité.
+- **File hors-ligne** : un signalement peut partir longtemps après l'observation ; il est alors noté avec la météo de l'envoi, pas celle du moment où le feu a été vu. L'interface le dit, elle ne prétend pas que le délai n'existe pas.
 
 ---
 
@@ -157,7 +159,7 @@ Canaux complémentaires étudiés : SMS (seul canal de masse qui survit à un r�
 ```
 app/            pages + routes API
 components/     Console, FireMap (Leaflet), ReportSheet (vidéo), OpsQueue, AuthPanel
-lib/            geo, plume (triangulation), scoring, weather, store, ingest, i18n, auth, users
+lib/            geo, plume (triangulation), scoring, weather, store, ingest, i18n, auth, users, offlineQueue
 firmware/       nœud ESP32
 ml/train.py     régénération des poids (supervision faible FIRMS)
 docs/PLAN.md    décisions, planning 6 h, angles morts
