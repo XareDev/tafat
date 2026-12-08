@@ -14,7 +14,8 @@ export const viewport: Viewport = {
   themeColor: "#080a0c",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
+  // no maximumScale: pinch-zoom must stay available (low-vision users);
+  // Leaflet handles its own touch gestures
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
