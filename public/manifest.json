@@ -1,0 +1,13 @@
+{
+  "name": "TAFAT — veille incendies",
+  "short_name": "TAFAT",
+  "description": "Signalements citoyens, triangulation des fumées et confirmation satellite.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080a0c",
+  "theme_color": "#080a0c",
+  "lang": "fr",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

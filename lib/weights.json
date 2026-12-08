@@ -1,0 +1,27 @@
+{
+  "bias": -2.4,
+  "weights": {
+    "device_near": 1.6,
+    "device_far": -1.8,
+    "gps_weak": -1.1,
+    "video_proof": 1.0,
+    "video_reuse": -5.0,
+    "crowd": 1.3,
+    "distinct_evidence": 0.8,
+    "text_dup": -1.5,
+    "rate": -1.7,
+    "fwi": 1.1,
+    "rain": -1.0,
+    "night": 0.5,
+    "region": 0.2,
+    "text_detail": 0.3,
+    "wind": 0.4
+  },
+  "thresholds": {
+    "confirmed": 0.85,
+    "probable": 0.55,
+    "pending": 0.3
+  },
+  "trainedOn": "seed weights; regenerate with ml/train.py (FIRMS weak supervision)",
+  "updatedAt": "2026-12-08"
+}
