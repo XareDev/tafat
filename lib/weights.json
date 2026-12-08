@@ -15,7 +15,8 @@
     "night": 0.5,
     "region": 0.2,
     "text_detail": 0.3,
-    "wind": 0.4
+    "wind": 0.4,
+    "account_trust": 0.3
   },
   "thresholds": {
     "confirmed": 0.85,

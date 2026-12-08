@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sessionUser } from "@/lib/auth";
 import { IngestError, ingestReport } from "@/lib/ingest";
 import { getStore } from "@/lib/store";
 
@@ -23,7 +24,10 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const result = await ingestReport(body);
+    const user = await sessionUser();
+    const result = await ingestReport(body, {
+      actor: user ? { userId: user.id, trust: user.trust } : undefined,
+    });
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
     if (err instanceof IngestError) {

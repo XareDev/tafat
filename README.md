@@ -19,6 +19,7 @@ Le satellite ne sauve pas cette situation : **FIRMS confirme un feu jusqu'à 3 h
 | Étage | Rôle |
 |---|---|
 | **Citoyen** | place un point sur la carte, décrit, filme 5 s (preuve scellée SHA-256), partage sa position |
+| **Comptes** | e-mail + mot de passe (scrypt), session signée HMAC ; réputation qui monte avec l'ancienneté et les signalements validés |
 | **Ingestion** | score de confiance 0–1 par modèle additif transparent, chaque facteur visible |
 | **Anti-bot** | texte dupliqué, vidéo recyclée, cadence, GPS vs point, distance téléphone↔point, preuves indépendantes |
 | **Triangulation** | relèvements (position du témoin → point du feu) résolus aux moindres carrés ; précision calculée depuis les résidus et la géométrie |
@@ -33,6 +34,7 @@ Le satellite ne sauve pas cette situation : **FIRMS confirme un feu jusqu'à 3 h
 2. **La triangulation est de la vraie géométrie** : moindres carrés sur des relèvements, avec `precisionM` calculée. Trois témoins alignés donnent ±300 m ; trois témoins répartis donnent ±50 m — et l'interface le dit.
 3. **Le stockage est assumé** : en développement, mémoire ; en production, MongoDB. Le badge de l'en-tête indique lequel est actif.
 4. **La résilience est un produit**, pas une note de bas de page (voir §7).
+5. **La réputation se gagne** : un compte neuf vaut 0,15 et pèse `+0,05` dans le score ; il ne peut pas, à lui seul, faire passer un feu pour confirmé. Cinquante comptes créés en cinq minutes restent cinquante voix neuves — et la corroboration exige toujours des **preuves distinctes**.
 
 ---
 
@@ -55,6 +57,7 @@ cp .env.example .env.local   # puis remplir
 | `MONGODB_DB` | non | défaut `tafat` |
 | `FIRMS_MAP_KEY` | non | active la confirmation satellite (sinon l'UI affiche « clé absente », elle ne simule rien) |
 | `NODE_SHARED_SECRET` | recommandé | secret exigé du nœud ESP32 |
+| `AUTH_SECRET` | production | clé HMAC des sessions ; sans elle, un secret de dev public est utilisé |
 | `NEXT_PUBLIC_WS_URL` | non | bascule le client sur le transport WebSocket (sinon SSE) |
 
 Clé FIRMS gratuite : <https://firms.modaps.eosdis.nasa.gov/api/map_key/>
@@ -71,7 +74,9 @@ Onglet **Opérations** → *Banc de démonstration*.
 4. **Confirmer** un foyer dans la file → bandeau d'alerte + notification si vous êtes à moins de 25 km.
 5. **Expliquer** → phrase française puis arabe, avec les facteurs et les numéros à appeler.
 
-Puis onglet **Citoyen** → *Signaler un feu* → toucher la carte → filmer 5 s → envoyer.
+Puis onglet **Citoyen** → *Créer un compte* → e-mail + mot de passe (8 caractères). Le chip d'en-tête affiche la réputation ; un compte neuf pèse presque rien, un compte ancien et validé pèse plus lourd.
+
+Puis *Signaler un feu* → toucher la carte → filmer 5 s → envoyer.
 
 ---
 
@@ -81,6 +86,10 @@ Puis onglet **Citoyen** → *Signaler un feu* → toucher la carte → filmer 5 
 |---|---|---|
 | `/api/reports` | `GET` / `POST` | liste + ingestion scorée |
 | `/api/reports/:id` | `GET` / `PATCH` | détail, confirmation/rejet opérateur |
+| `/api/auth/register` | `POST` | création de compte + session |
+| `/api/auth/login` | `POST` | connexion (throttle 10 essais / 5 min) |
+| `/api/auth/logout` | `POST` | efface le cookie de session |
+| `/api/auth/me` | `GET` | profil public + réputation |
 | `/api/stream` | `GET` | SSE : `report`, `ignition`, `status` |
 | `/api/risk?lat&lng[&date]` | `GET` | météo + FWI-lite + incidents ouverts |
 | `/api/firms?w&s&e&n&days` | `GET` | détections VIIRS (proxy, clé côté serveur) |
@@ -139,6 +148,7 @@ Canaux complémentaires étudiés : SMS (seul canal de masse qui survit à un r�
 - **FIRMS** : 375 m, latence typique < 3 h après passage ; ce n'est pas du temps réel et ça ne voit pas un feu de 20 m².
 - **SSE** : fonctionne partout (Vercel inclus) mais chaque instance garde ses abonnés en mémoire. Pour du multi-instance, Redis pub/sub ou le transport WebSocket (`NEXT_PUBLIC_WS_URL`).
 - **Poids du modèle** : `lib/weights.json` est initialisé à la main puis régénérable par `ml/train.py` (supervision faible). Sans jeu de données réel, c'est une hypothèse, pas une preuve.
+- **Sessions** : signées HMAC, sans état côté serveur — se déconnecter efface le cookie, mais un cookie volé reste valide jusqu'à expiration (30 j). Pas de révocation serveur ni de vérification d'e-mail dans cette démo ; la réputation et le throttle compensent, ils ne remplacent pas un vrai fournisseur d'identité.
 
 ---
 
@@ -146,8 +156,8 @@ Canaux complémentaires étudiés : SMS (seul canal de masse qui survit à un r�
 
 ```
 app/            pages + routes API
-components/     Console, FireMap (Leaflet), ReportSheet (vidéo), OpsQueue
-lib/            geo, plume (triangulation), scoring, weather, store, ingest, i18n
+components/     Console, FireMap (Leaflet), ReportSheet (vidéo), OpsQueue, AuthPanel
+lib/            geo, plume (triangulation), scoring, weather, store, ingest, i18n, auth, users
 firmware/       nœud ESP32
 ml/train.py     régénération des poids (supervision faible FIRMS)
 docs/PLAN.md    décisions, planning 6 h, angles morts

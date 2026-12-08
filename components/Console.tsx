@@ -3,7 +3,8 @@
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { haversineM } from "@/lib/geo";
-import type { FirmsDetection, GeoPoint, Ignition, Report, ReportKind } from "@/lib/types";
+import type { FirmsDetection, GeoPoint, Ignition, PublicUser, Report, ReportKind } from "@/lib/types";
+import AuthPanel from "./AuthPanel";
 import OpsQueue from "./OpsQueue";
 import ReportSheet from "./ReportSheet";
 
@@ -47,6 +48,9 @@ export default function Console() {
   const [live, setLive] = useState(false);
   const [sat, setSat] = useState(false);
   const [risk, setRisk] = useState<Risk | null>(null);
+
+  const [account, setAccount] = useState<PublicUser | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
 
   const anonRef = useRef("");
   const meRef = useRef<GeoPoint | null>(null);
@@ -94,6 +98,10 @@ export default function Console() {
     anonRef.current = id;
     void refresh();
     void fetchRisk(DEMO);
+    void fetch("/api/auth/me", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => setAccount(d.user ?? null))
+      .catch(() => undefined);
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
@@ -233,7 +241,17 @@ export default function Console() {
       body: JSON.stringify({ status }),
     });
     const data = await res.json();
-    if (res.ok && data.report) mergeReport(data.report as Report);
+    if (res.ok && data.report) {
+      mergeReport(data.report as Report);
+      // my own reputation may just have moved — pull the fresh profile
+      const report = data.report as Report;
+      if (account && report.userId === account.id) {
+        void fetch("/api/auth/me", { cache: "no-store" })
+          .then((r) => r.json())
+          .then((d) => setAccount(d.user ?? null))
+          .catch(() => undefined);
+      }
+    }
   }
 
   async function simulate(mode: "bot" | "replay") {
@@ -332,6 +350,12 @@ export default function Console() {
             </button>
             <button onClick={enableAlerts} className={`btn-ghost px-2 py-1 text-[11px] ${alertsOn ? "border-ok/40 text-ok" : ""}`}>
               {alertsOn ? "alertes actives" : "activer alertes"}
+            </button>
+            <button
+              onClick={() => setAuthOpen(true)}
+              className={`btn-ghost px-2 py-1 text-[11px] ${account ? "border-ok/40 text-ok" : ""}`}
+            >
+              {account ? `${account.displayName.slice(0, 14)} · ${Math.round(account.trust * 100)}%` : "se connecter"}
             </button>
           </div>
         </div>
@@ -445,6 +469,39 @@ export default function Console() {
                 </button>
 
                 <div className="card p-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold">Compte & réputation</h3>
+                    <span className={`chip ${account ? "border-ok/30 text-ok" : "border-line text-mist"}`}>
+                      {account ? `${Math.round(account.trust * 100)}%` : "anonyme"}
+                    </span>
+                  </div>
+                  {account ? (
+                    <>
+                      <p className="mt-1 text-[11px] leading-relaxed text-mist">
+                        {account.displayName} · {account.reportsConfirmed} confirmé(s) sur {account.reportsTotal}{" "}
+                        signalement(s).
+                      </p>
+                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink2">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-amber to-ok"
+                          style={{ width: `${Math.round(account.trust * 100)}%` }}
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="mt-1 text-[11px] leading-relaxed text-mist">
+                        Un compte rend chaque signalement traçable. La réputation monte avec les signalements validés :
+                        cinquante comptes neufs ne valent pas un témoin.
+                      </p>
+                      <button onClick={() => setAuthOpen(true)} className="btn-ghost mt-2 w-full text-xs">
+                        Créer un compte / se connecter
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                <div className="card p-3">
                   <div className="mb-2 flex items-center justify-between">
                     <h3 className="text-xs font-bold">Derniers signalements</h3>
                     <button onClick={() => setTab("ops")} className="text-[10px] text-ember">
@@ -534,6 +591,16 @@ export default function Console() {
           if (p) setPin(p);
         }}
         onSubmit={submitReport}
+      />
+
+      <AuthPanel
+        open={authOpen}
+        account={account}
+        onClose={() => setAuthOpen(false)}
+        onAuth={(u) => setAccount(u)}
+        onLogout={() => {
+          void fetch("/api/auth/logout", { method: "POST" }).then(() => setAccount(null));
+        }}
       />
     </div>
   );

@@ -23,6 +23,8 @@ export interface ScoreContext {
   hasVideo: boolean;
   text: string;
   kind: ReportKind;
+  /** 0..1 reputation of the signed-in account; 0 for anonymous reports */
+  accountTrust: number;
 }
 
 export interface ScoreResult {
@@ -51,6 +53,7 @@ const LABELS: Record<string, { fr: string; ar: string }> = {
   region: { fr: "Wilaya reconnue", ar: "ولاية معروفة" },
   text_detail: { fr: "Description détaillée", ar: "وصف مفصّل" },
   wind: { fr: "Vent soutenu", ar: "رياح قوية" },
+  account_trust: { fr: "Réputation du compte", ar: "مصداقية الحساب" },
 };
 
 function feature(key: string, value: number): FeatureContribution {
@@ -92,6 +95,8 @@ export function scoreReport(ctx: ScoreContext): ScoreResult {
     feature("region", ctx.regionKnown ? 1 : 0),
     feature("text_detail", clamp01((ctx.text?.trim().length ?? 0) / 120)),
     feature("wind", wx ? clamp01(wx.windSpeedKmh / 50) : 0),
+    // anonymous = 0 contribution, so the unauthenticated demo numbers stay untouched
+    feature("account_trust", ctx.accountTrust),
   ];
 
   const z = raw.bias + features.reduce((s, f) => s + f.contribution, 0);

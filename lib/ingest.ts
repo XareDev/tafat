@@ -4,6 +4,7 @@ import { publish } from "./bus";
 import { toIgnition, triangulate, type WitnessSample } from "./plume";
 import { scoreReport } from "./scoring";
 import { getStore } from "./store";
+import { recordReportFiled } from "./users";
 import { getWeather } from "./weather";
 import type { Ignition, Report, ReportInput, WeatherSnapshot } from "./types";
 
@@ -65,9 +66,11 @@ export interface IngestResult {
 
 export async function ingestReport(
   raw: unknown,
-  opts?: { weather?: WeatherSnapshot },
+  opts?: { weather?: WeatherSnapshot; actor?: { userId: string; trust: number } },
 ): Promise<IngestResult> {
   const input = clean(raw);
+  // the session wins over whatever the client claims as its identity
+  if (opts?.actor) input.anonId = opts.actor.userId;
   const store = await getStore();
   const point = { lat: input.lat, lng: input.lng };
   const region = nearestWilaya(point);
@@ -119,10 +122,12 @@ export async function ingestReport(
     hasVideo: Boolean(input.media?.hasVideo),
     text: input.text ?? "",
     kind: input.kind,
+    accountTrust: opts?.actor?.trust ?? 0,
   });
 
   const report: Report = {
     ...input,
+    userId: opts?.actor?.userId,
     id: `rep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
     createdAt: new Date().toISOString(),
     status: scored.status,
@@ -137,6 +142,10 @@ export async function ingestReport(
 
   await store.addReport(report);
   publish({ type: "report", data: report });
+
+  if (opts?.actor) {
+    await recordReportFiled(opts.actor.userId).catch(() => undefined);
+  }
 
   // --- recompute the probable fix from independent bearings ---
   if ((report.kind === "smoke" || report.kind === "flame") && report.status !== "rejected") {

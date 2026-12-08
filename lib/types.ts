@@ -61,8 +61,38 @@ export interface WeatherSnapshot {
   fetchedAt: string;
 }
 
+export interface User {
+  id: string;
+  email: string;
+  displayName: string;
+  /** scrypt$salt$hash — never leaves the server */
+  passwordHash: string;
+  createdAt: string;
+  wilayaCode?: string;
+  reportsTotal: number;
+  reportsConfirmed: number;
+  reportsRejected: number;
+  /** 0..1, grows with account age + confirmed reports, shrinks with rejections */
+  trust: number;
+}
+
+/** what the client is allowed to see */
+export interface PublicUser {
+  id: string;
+  email: string;
+  displayName: string;
+  createdAt: string;
+  wilayaCode?: string;
+  reportsTotal: number;
+  reportsConfirmed: number;
+  reportsRejected: number;
+  trust: number;
+}
+
 export interface Report extends ReportInput {
   id: string;
+  /** set when the report was submitted from a signed-in account */
+  userId?: string;
   createdAt: string;
   status: ReportStatus;
   score: number;

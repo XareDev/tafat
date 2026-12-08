@@ -29,15 +29,16 @@ Décisions verrouillées, planning 6 h, angles morts. À lire avant de toucher a
 - [x] Nœud ESP32 + verdict serveur + repli local
 - [x] Scénario de rejeu + attaque de bots
 - [x] MongoDB avec repli mémoire
+- [x] Comptes e-mail + mot de passe scrypt, session HMAC, réputation par compte (`lib/auth.ts`, `lib/users.ts`)
 
 ## 3. Reste à faire (par ordre de valeur)
 
-1. **Comptes** (décision ① du brief) — aujourd'hui : `anonId` local. Prochain : e-mail + mot de passe `scrypt`, cookie signé HMAC, niveau de confiance par ancienneté de compte. Nécessaire pour répondre à « et si je crée 50 comptes ? ».
-2. **File d'envoi hors-ligne** — mettre les signalements en IndexedDB et les rejouer à la reconnexion (aujourd'hui on affiche seulement un message).
-3. **Web Push réel** (VAPID) — la notification actuelle n'existe que si l'onglet est ouvert.
-4. **Polygones ADM1** — remplacer les centroïdes de wilaya par les limites officielles.
-5. **Cône de propagation** — `spreadCone()` existe dans `lib/plume.ts`, pas encore dessiné sur la carte.
-6. **Réentraînement réel** — collecter 200 signalements, labelliser avec FIRMS à ±2 km / 3 h, remplacer `lib/weights.json`.
+1. **File d'envoi hors-ligne** — mettre les signalements en IndexedDB et les rejouer à la reconnexion (aujourd'hui on affiche seulement un message).
+2. **Web Push réel** (VAPID) — la notification actuelle n'existe que si l'onglet est ouvert.
+3. **Polygones ADM1** — remplacer les centroïdes de wilaya par les limites officielles.
+4. **Cône de propagation** — `spreadCone()` existe dans `lib/plume.ts`, pas encore dessiné sur la carte.
+5. **Réentraînement réel** — collecter 200 signalements, labelliser avec FIRMS à ±2 km / 3 h, remplacer `lib/weights.json`.
+6. **Révocation de session** — les sessions sont sans état : ajouter une table de jetons révoqués si le déploiement dépasse la démo.
 
 ## 4. Résilience hors réseau
 
@@ -51,7 +52,7 @@ Contrainte : un téléphone en zone morte ne reçoit rien. On ne promet donc pas
 
 Canaux de masse : SMS (le plus robuste en pratique), BLE/Wi-Fi Direct (relais de proche en proche, contraint sur iOS), diffusion cellulaire (⚠️ non déployée publiquement en Algérie à notre connaissance — ne pas la promettre sans source).
 
-## 5. Anti-bot — les cinq signaux
+## 5. Anti-bot — les signaux exposés
 
 | Signal | Ce qu'il tue | Où |
 |---|---|---|
@@ -60,6 +61,7 @@ Canaux de masse : SMS (le plus robuste en pratique), BLE/Wi-Fi Direct (relais de
 | Cadence du compte | inondation | `rate` |
 | Distance téléphone↔point | « je signale depuis mon canapé » | `device_near` / `device_far` (rejet dur > 15 km) |
 | Diversité des preuves | 16 fois la même histoire | `crowd` = textes **distincts**, pas nombre brut |
+| Réputation du compte | cinquante comptes neufs | `account_trust` (0,15 à la création, monte avec les validations) |
 
 Le point subtil : **la corroboration exige des preuves indépendantes**. Seize bots qui se citent ne font pas un témoin. C'est ce qui fait passer l'attaque de 16 signalements à 0 dans la file.
 
