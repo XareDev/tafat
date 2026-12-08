@@ -177,6 +177,16 @@ export default function Console() {
     return () => es.close();
   }, []);
 
+  // Polling safety net. The SSE bus lives in one server instance: on a
+  // serverless host, a report handled by another lambda never reaches this
+  // stream. A slow refresh keeps the console honest across instances, and
+  // covers proxies that silently drop long-lived connections.
+  useEffect(() => {
+    const id = setInterval(() => void refresh(), 15_000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(null), 9000);
